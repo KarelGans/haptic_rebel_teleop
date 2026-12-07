@@ -1,0 +1,134 @@
+# =====================================================================
+#  Teleoperasi igus ReBeL 2 (6DOF) dengan 3D Systems Touch (OpenHaptics)
+#  Semua satuan: meter / derajat / Newton kecuali disebut lain.
+# =====================================================================
+
+[paths]
+# Relatif terhadap folder file config ini
+description_dir = "../igus_rebel_description/igus_rebel_description"
+urdf            = "urdf/igus_rebel2.urdf"
+# Mesh untuk PyBullet: "meshes_low" (ringan) atau "meshes" (detail penuh)
+mesh_dir        = "meshes_low"
+
+[robot]
+base_link = "base_link"
+tip_link  = "link6"
+# Offset TCP dari origin link6.
+#   flange polos      : [0, 0, 0.042]   (zero-pose flange = 912 mm, cocok dgn factsheet)
+#   + gripper XEG-32  : [0, 0, 0.1012]  (ujung jari)
+tcp_offset_xyz = [0.0, 0.0, 0.042]
+tcp_offset_rpy = [0.0, 0.0, 0.0]
+
+# Batas sendi (derajat) dari factsheet ReBeL-6DOF, sudah dikurangi margin 2 deg.
+# (URDF sedikit lebih longgar: j2 -85..140, j3 -80..150 — factsheet yang dipakai.)
+joint_limits_deg = [
+  [-177.0, 177.0],
+  [ -78.0, 138.0],
+  [ -78.0, 138.0],
+  [-177.0, 177.0],
+  [ -93.0,  93.0],
+  [-177.0, 177.0],
+]
+
+# Pose awal untuk SIMULASI saja (tool menghadap ke bawah: j2+j3+j5 = 180,
+# TCP ~ (0.30, 0, 0.22) m). j5 dijauhkan dari batas ±93 deg agar leluasa.
+# Robot asli TIDAK pernah digerakkan otomatis ke pose ini.
+home_deg = [0.0, 10.0, 110.0, 0.0, 60.0, 0.0]
+
+[teleop]
+rate_hz = 100
+# 1 mm gerakan stylus -> scale mm gerakan TCP robot (1.0 = 1:1, 2.0 = robot 2x lebih jauh,
+# 0.5 = robot setengahnya / lebih presisi). Bisa ditimpa dengan --scale di command line,
+# dan diubah LIVE saat jalan dengan keyboard: [+]/[-] naik/turun, [1] reset ke 1:1.
+scale = 1.0          # uji pertama 1:1; naikkan ke 2.0 setelah terbiasa
+scale_step = 0.25    # besar langkah tiap tekan [+]/[-]
+scale_min  = 0.1
+scale_max  = 4.0
+# Matriks rotasi frame device Touch -> frame base_link robot (harus rotasi murni, det = +1).
+# Frame Touch: +x kanan, +y atas, +z ke arah operator.
+# Default: operator berdiri DI BELAKANG robot menghadap +x robot:
+#   robot_x = -device_z (dorong stylus menjauh = robot maju)
+#   robot_y = -device_x (stylus ke kiri  = robot ke +y/kiri)
+#   robot_z =  device_y (stylus ke atas  = robot naik)
+device_to_robot = [
+  [ 0.0, 0.0, -1.0],
+  [-1.0, 0.0,  0.0],
+  [ 0.0, 1.0,  0.0],
+]
+# false = orientasi tool dikunci saat clutch ditekan (lebih aman, disarankan untuk mulai)
+# true  = rotasi stylus ikut diteruskan ke tool
+map_orientation = true
+# Tombol stylus sebagai clutch/deadman: 1 = tombol depan (abu tua), 2 = tombol belakang (abu muda)
+clutch_button = 1
+# Batas kecepatan sendi pada perintah (deg/s). Factsheet maks 45 deg/s.
+max_joint_speed_deg_s = 10.0   # uji pertama; bisa dinaikkan ke 20
+# Kotak kerja aman TCP di frame base_link (m). Sesuaikan dengan meja/rintangan!
+# z min: TCP = flange. Dulu 0.20 (ujung pisau ~10 cm di bawah flange saat tool ke bawah).
+# 2026-11-19: batas lantai DIMATIKAN atas permintaan operator (-0.5) -> waspada tabrak meja!
+# 2026-11-19: batas y DIHAPUS atas permintaan operator (±1.0 = di luar jangkauan robot;
+# yang tersisa hanya bola jangkauan reach_radius).
+workspace_min = [-0.55, -1.00, -0.50]
+workspace_max = [ 0.55,  1.00, 0.95]
+# Bola jangkauan: pusat di sumbu bahu (J2, z = 0.2522 m), radius < reach 660 mm
+reach_center = [0.0, 0.0, 0.2522]
+reach_radius = 0.60
+# Saat clutch dilepas, target direset ke posisi robot terukur (robot berhenti)
+stop_on_release = true
+# Hentikan & minta clutch ulang jika selisih perintah-vs-terukur melebihi ini (deg)
+max_tracking_error_deg = 15.0
+# Tolak engage bila nilai singular terkecil Jacobian 6x6 < ini (pose dekat singularitas,
+# mis. lengan tegak lurus / j5 = 0). Pose tegak: ~0.001, pose kerja tool-ke-bawah: ~0.19
+min_singular_value = 0.03   # 2026-11-19: dilonggarkan dari 0.05 (terlalu sering menahan)
+# Saat engaged, langkah yang membuat sigma < min_singular_value DAN makin kecil ditahan
+# (stylus terasa ditahan). Engage hanya ditolak bila sigma < nilai ini (mis. lengan tegak),
+# supaya robot yang sudah di dekat batas tetap bisa ditarik keluar.
+engage_min_singular_value = 0.02
+# Data haptic dianggap basi setelah (s)
+haptic_timeout_s = 0.1
+
+[ik]
+max_iters  = 40
+damping    = 0.04
+pos_tol    = 1e-4    # m
+rot_tol    = 2e-3    # rad
+rot_weight = 0.4     # bobot error orientasi relatif terhadap posisi
+# Jika target tidak tercapai, robot tetap menuju solusi terdekat (best effort)
+# selama penyimpangan orientasinya <= nilai ini; jika lebih, robot ditahan.
+max_rot_error_deg = 5.0
+
+[haptics]
+# Nama device di "Touch Setup" ("" = Default Device)
+device_name = ""
+# Batas gaya total (N). Touch: kontinu ~0.88 N, puncak ~3.3 N.
+max_force_n = 1.5
+# Pegas umpan-balik terhadap batas (workspace/IK/batas kecepatan), N per mm stylus
+k_constraint = 0.10
+# Pegas umpan-balik terhadap posisi robot TERUKUR (lag/kontak), N per mm stylus. 0 = mati
+k_track = 0.0
+deadband_mm = 1.0
+# Redaman viskos di loop servo 1 kHz, N per (mm/s)
+damping = 0.0008
+# Konstanta waktu filter low-pass gaya (s)
+filter_tau_s = 0.03
+
+[cri]
+# Default IP controller ReBeL (iRC). Atur IP PC di subnet yang sama, mis. 192.168.3.10/24
+ip   = "192.168.3.12"   # terdeteksi 2026-11-19 (default pabrik .11)
+port = 3920
+# ALIVEJOG harus dikirim kontinu (watchdog). 20 Hz = tiap 50 ms
+alive_rate_hz = 20
+# Kecepatan sendi (deg/s) yang dihasilkan jog 100 %. KALIBRASI dengan
+# tools/test_robot_connection.py --jog-test (dipengaruhi juga oleh override).
+# Terukur 2026-11-04: sendi 6, jog 10 % -> 6.08 deg/s (override 100 %)
+jog_deg_s_at_100pct = 60.0
+max_jog_percent = 20.0   # = 12 deg/s; uji pertama
+# Penguat P kontrol posisi -> kecepatan (1/s)
+kp = 2.5
+position_deadband_deg = 0.2
+# Kirim "CMD Override <n>" saat start (false = biarkan nilai di panel/iRC)
+set_override = false
+override_percent = 50.0
+# Konversi sudut CRI -> URDF:  q_urdf = sign * q_cri + offset
+joint_sign       = [1, 1, 1, 1, 1, 1]
+joint_offset_deg = [0, 0, 0, 0, 0, 0]
+status_timeout_s = 0.5

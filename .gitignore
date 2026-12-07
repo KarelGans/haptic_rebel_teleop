@@ -1,0 +1,4 @@
+__pycache__/
+*.pyc
+# rebuilt automatically by rebel_teleop/config.py (absolute mesh paths of the local PC)
+generated/
